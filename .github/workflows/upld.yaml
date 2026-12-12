@@ -1,0 +1,58 @@
+name: Generate and upload 10GB UUID files to Pixeldrain
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_token:
+        description: "Pixeldrain API token"
+        required: true
+        type: string
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+
+    strategy:
+      # 20 matrix jobs = 20 runners/workers
+      matrix:
+        index: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+
+      # Run all 20 in parallel
+      max-parallel: 20
+
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+
+      - name: Generate, upload, then delete 10GB file
+        env:
+          API_TOKEN: ${{ inputs.api_token }}
+        run: |
+          set -euo pipefail
+
+          FILENAME="$(cat /proc/sys/kernel/random/uuid).bin"
+          echo "Generated filename: $FILENAME"
+
+          # Always delete the file when this step exits, even on upload failure
+          cleanup() {
+            echo "Deleting $FILENAME"
+            rm -f "$FILENAME"
+          }
+          trap cleanup EXIT
+
+          # Create a 10GB file
+          fallocate -l 10G "$FILENAME" || \
+            dd if=/dev/zero of="$FILENAME" bs=1M count=10240 status=progress
+
+          ls -lh "$FILENAME"
+
+          # Upload to Pixeldrain using PUT /api/file/{name}
+          curl --fail --show-error --silent \
+            --retry 3 --retry-delay 10 \
+            -T "$FILENAME" \
+            -u ":$API_TOKEN" \
+            "https://pixeldrain.com/api/file/$FILENAME"
+
+          echo "Upload complete: $FILENAME"
